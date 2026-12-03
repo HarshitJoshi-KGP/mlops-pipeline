@@ -5,3 +5,7 @@ target-version = "py311"
 [lint]
 select = ["E", "F", "I"]   # pycodestyle errors, pyflakes, import sorting
 ignore = ["E501"]          # long lines are handled by the formatter, not the linter
+
+[lint.isort]
+# Make import sorting deterministic: results must not depend on whether a .git dir is present.
+known-first-party = ["src", "scripts", "tests"]

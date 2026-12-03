@@ -13,12 +13,12 @@ import logging
 from pathlib import Path
 
 import joblib
-import pandas as pd
-from sklearn.metrics import accuracy_score, classification_report, f1_score, roc_auc_score
-
 import mlflow.sklearn
+import pandas as pd
 from mlflow.exceptions import MlflowException
 from mlflow.tracking import MlflowClient
+from sklearn.metrics import accuracy_score, classification_report, f1_score, roc_auc_score
+
 from src.data.split import holdout_split
 from src.utils.config import load_params
 from src.utils.mlflow_utils import get_client, register_and_alias, setup_mlflow

@@ -142,6 +142,7 @@ def test_is_better_strict_and_margin():
 def test_missing_champion_is_none_but_backend_errors_propagate():
     from mlflow.exceptions import MlflowException
     from mlflow.protos.databricks_pb2 import INTERNAL_ERROR, RESOURCE_DOES_NOT_EXIST
+
     from src.models.evaluate import score_champion
 
     client = MagicMock()
@@ -251,6 +252,7 @@ def test_prediction_log_rotates_by_size(project_root, monkeypatch):
 def test_missing_champion_detected_for_file_and_rest_stores():
     from mlflow.exceptions import MlflowException
     from mlflow.protos.databricks_pb2 import INVALID_PARAMETER_VALUE, RESOURCE_DOES_NOT_EXIST
+
     from src.models.evaluate import _is_missing_champion
 
     assert _is_missing_champion(MlflowException("x", error_code=RESOURCE_DOES_NOT_EXIST))
