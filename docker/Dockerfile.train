@@ -1,0 +1,13 @@
+# Image used by CI / local training runs
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY . .
+
+# Initialise DVC without git on first run (the build context has no .git), then run the pipeline.
+# Extra args are passed to `dvc repro`, e.g. `docker run <image> --force drift_check`.
+ENTRYPOINT ["sh", "-c", "[ -d .dvc ] || dvc init --no-scm; exec dvc repro \"$@\"", "--"]

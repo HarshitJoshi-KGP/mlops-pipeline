@@ -1,0 +1,89 @@
+# DVC pipeline – stages form a DAG. Only changed stages re-run.
+
+stages:
+  prepare:
+    cmd: python -m src.data.prepare
+    deps:
+      - src/data/prepare.py
+      - data/raw
+    params:
+      - data
+      - features
+    outs:
+      - data/processed/features.parquet
+      - data/reference/baseline.parquet:
+          cache: false   # keep a stable baseline for drift
+
+  train:
+    cmd: python -m src.models.train
+    deps:
+      - src/models/train.py
+      - src/data/split.py
+      - src/utils/mlflow_utils.py
+      - data/processed/features.parquet
+    params:
+      - train
+      - mlflow
+    outs:
+      - models/model.joblib
+    metrics:
+      - reports/metrics.json:
+          cache: false
+
+  evaluate:
+    cmd: python -m src.models.evaluate
+    deps:
+      - src/models/evaluate.py
+      - src/data/split.py
+      - models/model.joblib
+      - data/processed/features.parquet
+    params:
+      - evaluate
+      - mlflow
+    metrics:
+      - reports/eval_metrics.json:
+          cache: false
+    outs:
+      - reports/evaluation.html:
+          cache: false
+
+  drift_check:
+    cmd: python -m src.monitoring.drift
+    # Live traffic (logs/predictions.jsonl) is not a tracked file, so this stage
+    # must always run; otherwise DVC would report it as "up to date".
+    always_changed: true
+    deps:
+      - src/monitoring/drift.py
+      - src/utils/mlflow_utils.py
+      - data/reference/baseline.parquet
+      - data/processed/features.parquet
+    params:
+      - drift
+      - data
+      - mlflow
+      - serving
+    outs:
+      - reports/drift_report.html:
+          cache: false
+      - reports/drift_report.json:
+          cache: false
+      - reports/drift_metrics.json:
+          cache: false
+
+  # Model-quality monitoring (part of `dvc repro`; uses live traffic when logged, else the holdout)
+  model_quality:
+    cmd: python -m src.monitoring.model_quality
+    always_changed: true
+    deps:
+      - src/monitoring/model_quality.py
+      - src/data/split.py
+      - models/model.joblib
+      - data/processed/features.parquet
+    params:
+      - mlflow
+      - data
+      - train
+      - serving
+    outs:
+      - reports/model_quality.json:
+          cache: false

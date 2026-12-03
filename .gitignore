@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+*.egg
+
+# DVC
+/dvc-storage/
+.dvc/cache
+.dvc/tmp
+*.dvc.bak
+
+# MLflow
+mlflow/
+mlruns/
+*.db
+
+# Data & models (tracked by DVC, not Git)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/reference/*
+!data/reference/.gitkeep
+models/*
+!models/.gitkeep
+reports/*
+!reports/.gitkeep
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# Prediction logs
+logs/*
+!logs/.gitkeep
+
+# Docker
+*.log

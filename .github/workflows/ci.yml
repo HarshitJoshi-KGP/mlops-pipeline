@@ -1,0 +1,164 @@
+name: MLOps CI/CD
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why is this run happening? (use 'drift_check' to run the drift job)"
+        required: false
+        default: "manual"
+  schedule:
+    # Nightly drift check at 02:00 UTC (runs ONLY the drift job, see below)
+    - cron: "0 2 * * *"
+
+env:
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  lint-and-test:
+    name: Lint & Unit Tests
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check src/ scripts/ tests/ --output-format=github
+
+      - name: Unit tests
+        run: pytest tests/ -v --cov=src --cov-report=term-missing
+
+  train-and-evaluate:
+    name: Train → Evaluate → Drift
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Set up DVC + MLflow
+        uses: ./.github/actions/setup-mlflow-dvc
+        with:
+          tracking-uri: ${{ secrets.MLFLOW_TRACKING_URI }}
+
+      - name: Run full pipeline
+        run: dvc repro
+
+      - name: Check evaluation gates
+        run: |
+          python -c "
+          import json, sys
+          m = json.load(open('reports/eval_metrics.json'))
+          print(json.dumps(m, indent=2))
+          if not m.get('gates_passed'):
+              print('Absolute gates failed')
+              sys.exit(1)
+          print('Gates passed')
+          "
+
+      - name: Upload reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-reports
+          path: |
+            reports/
+            models/
+          retention-days: 14
+
+  build-and-push:
+    name: Build & Push Docker Image
+    runs-on: ubuntu-latest
+    needs: train-and-evaluate
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    env:
+      # The `secrets` context is not available in step-level `if:`, but it is at job level.
+      HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download trained model
+        uses: actions/download-artifact@v4
+        with:
+          name: pipeline-reports
+          path: .
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        if: env.HAS_DOCKERHUB == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build (and push if credentials are configured)
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: docker/Dockerfile.api
+          push: ${{ env.HAS_DOCKERHUB == 'true' }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME || 'local' }}/mlops-pipeline:latest
+            ${{ secrets.DOCKERHUB_USERNAME || 'local' }}/mlops-pipeline:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  scheduled-drift-check:
+    name: Nightly Drift Check
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.reason == 'drift_check')
+    permissions:
+      contents: read
+      actions: write      # needed to dispatch retrain.yml
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Set up DVC + MLflow
+        uses: ./.github/actions/setup-mlflow-dvc
+        with:
+          tracking-uri: ${{ secrets.MLFLOW_TRACKING_URI }}
+
+      # NOTE: a CI runner has no live traffic, so this compares the reference against the
+      # processed data. To monitor real traffic, run the drift check next to the API
+      # (make drift) or sync logs/predictions.jsonl here and set PREDICTION_LOG_PATH.
+      - name: Prepare + drift
+        run: dvc repro prepare drift_check
+
+      - name: Dispatch retrain if drift detected
+        run: python scripts/check_drift_and_trigger.py --dispatch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}

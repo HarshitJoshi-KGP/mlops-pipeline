@@ -1,0 +1,65 @@
+name: Retrain on Drift
+
+# Triggered manually or via repository_dispatch / workflow_dispatch
+# from scripts/check_drift_and_trigger.py --dispatch
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Reason for retrain"
+        required: false
+        default: "drift_detected"
+  repository_dispatch:
+    types: [retrain]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retrain
+  cancel-in-progress: false
+
+jobs:
+  retrain:
+    name: Full Retrain Pipeline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      # Same MLflow state as ci.yml (cached or remote), so the challenger is compared
+      # against the real champion instead of an empty registry.
+      - name: Set up DVC + MLflow
+        uses: ./.github/actions/setup-mlflow-dvc
+        with:
+          tracking-uri: ${{ secrets.MLFLOW_TRACKING_URI }}
+
+      - name: Run DVC pipeline (force)
+        run: dvc repro --force
+
+      - name: Verify gates
+        run: |
+          python -c "
+          import json, sys
+          m = json.load(open('reports/eval_metrics.json'))
+          print(json.dumps(m, indent=2))
+          if not m.get('gates_passed'):
+              print('Gates failed after retrain')
+              sys.exit(1)
+          "
+
+      - name: Upload new artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrain-artifacts
+          path: |
+            reports/
+            models/

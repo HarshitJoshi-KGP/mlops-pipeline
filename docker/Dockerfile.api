@@ -1,0 +1,33 @@
+# Multi-stage build for the FastAPI inference service
+FROM python:3.11-slim AS builder
+
+WORKDIR /build
+COPY requirements-api.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements-api.txt
+
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install packages into a location readable by the non-root user
+COPY --from=builder /install /usr/local
+
+# Application code
+COPY src/ ./src/
+COPY params.yaml .
+
+# Bake in the trained model when present (CI downloads it into ./models before building);
+# a volume mount at /app/models overrides this at runtime. The dir always exists (.gitkeep).
+COPY models/ ./models/
+RUN mkdir -p logs
+
+# Non-root user
+RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
+USER appuser
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
+
+CMD ["uvicorn", "src.serving.app:app", "--host", "0.0.0.0", "--port", "8000"]

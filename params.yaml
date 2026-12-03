@@ -1,0 +1,57 @@
+# Global parameters – change these instead of hard-coding values
+
+data:
+  raw_path: data/raw/dataset.csv
+  processed_path: data/processed/features.parquet
+  reference_path: data/reference/baseline.parquet
+  target_column: target
+
+features:
+  numerical: []          # leave empty → use every numeric column except target/time
+  drop_columns: []       # columns to drop before splitting (ids, free text, ...)
+  # NOTE: numeric-only template – non-numeric feature columns raise an error in prepare.
+
+train:
+  test_size: 0.2
+  random_state: 42
+  model_type: random_forest   # random_forest | logistic_regression | xgboost
+  n_estimators: 100
+  max_depth: 10
+  learning_rate: 0.1
+
+evaluate:
+  min_accuracy: 0.80
+  min_f1: 0.75
+  min_roc_auc: 0.80
+  primary_metric: f1   # used for champion vs challenger
+  min_improvement: 0.0 # challenger must beat champion by MORE than this (strict)
+
+drift:
+  # Share of features that must drift before we declare dataset drift
+  dataset_drift_threshold: 0.3
+  # Population Stability Index threshold per feature (used as the Evidently stat test)
+  psi_threshold: 0.2
+  # What counts as "current" data: auto | prediction_log | processed
+  #   auto           = live API traffic if it has >= min_samples rows, else processed data
+  #   prediction_log = only live API traffic (skipped while too few rows)
+  #   processed      = only data/processed/features.parquet
+  source: auto
+  live_window: 2000      # use at most the last N logged rows
+  # Whether to automatically trigger retrain
+  retrain_on_drift: true
+  # Minimum number of new samples before drift check is meaningful
+  min_samples: 50
+
+mlflow:
+  experiment_name: mlops-pipeline
+  monitoring_experiment_name: mlops-pipeline-monitoring   # dedicated experiment for drift & quality
+  model_name: production_model
+  tracking_uri: ${MLFLOW_TRACKING_URI:http://localhost:5000}
+
+serving:
+  host: 0.0.0.0
+  port: 8000
+  model_alias: champion
+  prediction_log_path: logs/predictions.jsonl   # appended by the API, read by model_quality
+  prediction_log_max_mb: 50      # rotate when the log exceeds this size (0 = never rotate)
+  prediction_log_backups: 3      # keep predictions.jsonl.1 ... .N, oldest is deleted

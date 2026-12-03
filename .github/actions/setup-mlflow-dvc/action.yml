@@ -1,0 +1,54 @@
+name: Set up DVC + MLflow
+description: >
+  Initialise DVC (no git requirement) and make an MLflow tracking server available.
+  With no tracking-uri a local server is started and its state (registry + runs) is
+  cached between workflow runs, so champion/challenger comparison works across runs.
+  For anything real, pass a remote tracking URI instead.
+
+inputs:
+  tracking-uri:
+    description: "Remote MLflow tracking URI (e.g. from secrets.MLFLOW_TRACKING_URI). Empty = local server."
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Init DVC
+      shell: bash
+      run: '[ -d .dvc ] || dvc init --no-scm'
+
+    - name: Restore MLflow state
+      if: inputs.tracking-uri == ''
+      uses: actions/cache@v4
+      with:
+        path: mlflow
+        key: mlflow-state-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          mlflow-state-
+
+    - name: Start local MLflow
+      if: inputs.tracking-uri == ''
+      shell: bash
+      run: |
+        mkdir -p mlflow
+        nohup mlflow server \
+          --host 127.0.0.1 --port 5000 \
+          --backend-store-uri sqlite:///mlflow/mlflow.db \
+          --default-artifact-root ./mlflow/artifacts \
+          --serve-artifacts > mlflow-server.log 2>&1 &
+        for _ in $(seq 1 30); do
+          curl -sf http://127.0.0.1:5000/health >/dev/null && break
+          sleep 1
+        done
+        if ! curl -sf http://127.0.0.1:5000/health >/dev/null; then
+          echo "MLflow did not become healthy:"; cat mlflow-server.log; exit 1
+        fi
+        echo "MLFLOW_TRACKING_URI=http://127.0.0.1:5000" >> "$GITHUB_ENV"
+
+    - name: Use remote MLflow
+      if: inputs.tracking-uri != ''
+      shell: bash
+      env:
+        TRACKING_URI: ${{ inputs.tracking-uri }}
+      run: echo "MLFLOW_TRACKING_URI=$TRACKING_URI" >> "$GITHUB_ENV"

@@ -1,0 +1,7 @@
+# Minimal, stable lint config so CI results don't change with ruff releases.
+line-length = 120
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "I"]   # pycodestyle errors, pyflakes, import sorting
+ignore = ["E501"]          # long lines are handled by the formatter, not the linter

@@ -1,0 +1,48 @@
+services:
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.14.3
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:///mlflow/mlflow.db
+      --default-artifact-root mlflow-artifacts:/mlflow/artifacts
+      --serve-artifacts
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow_data:/mlflow
+    networks:
+      - mlops
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    ports:
+      - "8000:8000"
+    environment:
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+      - API_KEY=${API_KEY:-}   # set to require an X-API-Key header
+    volumes:
+      - ./models:/app/models:ro
+      - ./params.yaml:/app/params.yaml:ro
+      - ./logs:/app/logs   # prediction log, read by model_quality
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    networks:
+      - mlops
+    restart: unless-stopped
+
+volumes:
+  mlflow_data:
+
+networks:
+  mlops:
+    driver: bridge
