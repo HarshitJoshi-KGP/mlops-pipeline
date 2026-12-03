@@ -1,4 +1,6 @@
-# MLOps Pipeline (v4)
+# MLOps Pipeline
+![CI](https://github.com/HarshitJoshi-KGP/mlops-pipeline/actions/workflows/ci.yml/badge.svg)
+
 
 A small, honest, end-to-end MLOps **starter template**: versioned pipeline (DVC), experiment tracking and
 model registry (MLflow), drift detection (Evidently), an inference API (FastAPI) and CI/CD (GitHub Actions).
