@@ -12,6 +12,7 @@ dvc[s3]==3.51.2
 
 # Experiment tracking & registry
 mlflow==2.14.3
+sqlalchemy==2.0.36        # mlflow 2.14.3 server breaks with SQLAlchemy >= 2.1
 
 # Drift detection – pin to a version whose API matches our code
 evidently==0.4.33

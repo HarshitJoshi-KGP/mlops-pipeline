@@ -13,12 +13,12 @@ import logging
 from pathlib import Path
 
 import joblib
-import mlflow.sklearn
 import pandas as pd
-from mlflow.exceptions import MlflowException
-from mlflow.tracking import MlflowClient
 from sklearn.metrics import accuracy_score, classification_report, f1_score, roc_auc_score
 
+import mlflow.sklearn
+from mlflow.exceptions import MlflowException
+from mlflow.tracking import MlflowClient
 from src.data.split import holdout_split
 from src.utils.config import load_params
 from src.utils.mlflow_utils import get_client, register_and_alias, setup_mlflow
@@ -27,6 +27,19 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 NOT_FOUND = "RESOURCE_DOES_NOT_EXIST"
+INVALID_PARAM = "INVALID_PARAMETER_VALUE"
+
+
+def _is_missing_champion(e: MlflowException) -> bool:
+    """True when the registry says the model/alias does not exist.
+
+    A file-based store raises RESOURCE_DOES_NOT_EXIST, but an MLflow *server* (REST) answers a missing
+    alias with INVALID_PARAMETER_VALUE ("... alias champion not found."). Both mean "no champion yet".
+    Anything else (server down, auth, corrupt store) must still propagate.
+    """
+    if e.error_code == NOT_FOUND:
+        return True
+    return e.error_code == INVALID_PARAM and "not found" in str(e).lower()
 
 
 def score(model, X, y) -> dict:
@@ -52,7 +65,7 @@ def score_champion(client: MlflowClient, model_name: str, alias: str, X_test, y_
     try:
         version = client.get_model_version_by_alias(model_name, alias)
     except MlflowException as e:
-        if e.error_code == NOT_FOUND:
+        if _is_missing_champion(e):
             logger.info("No existing champion (@%s) for %s", alias, model_name)
             return None
         raise

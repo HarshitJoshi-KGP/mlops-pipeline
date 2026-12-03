@@ -142,7 +142,6 @@ def test_is_better_strict_and_margin():
 def test_missing_champion_is_none_but_backend_errors_propagate():
     from mlflow.exceptions import MlflowException
     from mlflow.protos.databricks_pb2 import INTERNAL_ERROR, RESOURCE_DOES_NOT_EXIST
-
     from src.models.evaluate import score_champion
 
     client = MagicMock()
@@ -247,3 +246,22 @@ def test_prediction_log_rotates_by_size(project_root, monkeypatch):
     assert "predictions.jsonl.1" in names
     assert "predictions.jsonl.3" in names                    # backups=3 from params.yaml
     assert "predictions.jsonl.4" not in names                # oldest is dropped, not accumulated
+
+
+def test_missing_champion_detected_for_file_and_rest_stores():
+    from mlflow.exceptions import MlflowException
+    from mlflow.protos.databricks_pb2 import INVALID_PARAMETER_VALUE, RESOURCE_DOES_NOT_EXIST
+    from src.models.evaluate import _is_missing_champion
+
+    assert _is_missing_champion(MlflowException("x", error_code=RESOURCE_DOES_NOT_EXIST))
+    assert _is_missing_champion(
+        MlflowException("Registered model alias champion not found.", error_code=INVALID_PARAMETER_VALUE)
+    )
+    assert not _is_missing_champion(MlflowException("bad schema", error_code=INVALID_PARAMETER_VALUE))
+    assert not _is_missing_champion(MlflowException("boom", error_code=INTERNAL_ERROR_CODE()))
+
+
+def INTERNAL_ERROR_CODE():
+    from mlflow.protos.databricks_pb2 import INTERNAL_ERROR
+
+    return INTERNAL_ERROR
