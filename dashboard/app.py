@@ -5,11 +5,12 @@ registry, Evidently drift, live API traffic, and a playground to send (optionall
 requests to the inference API.
 
 Run:   streamlit run dashboard/app.py
-Env:   API_URL, MLFLOW_TRACKING_URI, API_KEY, PROJECT_ROOT, PREDICTION_LOG_PATH
+Env / Streamlit secrets: API_URL, MLFLOW_TRACKING_URI, API_KEY, PROJECT_ROOT, PREDICTION_LOG_PATH
 """
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -37,16 +38,44 @@ LOG_PATH = Path(
     or ROOT / PARAMS.get("serving", {}).get("prediction_log_path", "logs/predictions.jsonl")
 )
 REFERENCE_PATH = ROOT / PARAMS.get("data", {}).get("reference_path", "data/reference/baseline.parquet")
+REGISTRY_SNAPSHOT = Path(__file__).resolve().parent / "demo" / "registry.json"
 
 st.set_page_config(page_title="MLOps Pipeline Dashboard", page_icon="📈", layout="wide")
+
+
+def cfg(name: str, default: str = "") -> str:
+    """Read a setting from Streamlit secrets, then the environment, then a default.
+
+    st.secrets raises when no secrets file exists (e.g. local dev), so it is wrapped.
+    """
+    try:
+        return str(st.secrets[name])
+    except Exception:
+        return os.getenv(name, default)
+
+
+def load_registry_snapshot() -> dict | None:
+    """Saved copy of the MLflow registry, used when the live server is unreachable."""
+    if not REGISTRY_SNAPSHOT.exists():
+        return None
+    try:
+        raw = json.loads(REGISTRY_SNAPSHOT.read_text(encoding="utf-8"))
+        return {
+            "ok": True,
+            "versions": pd.DataFrame(raw["versions"]),
+            "aliases": raw.get("aliases", {}),
+            "error": None,
+        }
+    except Exception:
+        return None
 
 
 # ----------------------------------------------------------------------------- sidebar
 with st.sidebar:
     st.header("Connections")
-    api_url = st.text_input("Inference API", os.getenv("API_URL", "http://localhost:8000"))
-    mlflow_uri = st.text_input("MLflow tracking server", os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000"))
-    api_key = st.text_input("API key (if enabled)", os.getenv("API_KEY", ""), type="password") or None
+    api_url = st.text_input("Inference API", cfg("API_URL", "http://localhost:8000"))
+    mlflow_uri = st.text_input("MLflow tracking server", cfg("MLFLOW_TRACKING_URI", "http://localhost:5000"))
+    api_key = st.text_input("API key (if enabled)", cfg("API_KEY", ""), type="password") or None
     st.button("Refresh", help="Re-read reports, logs and the API")
     st.caption(f"Project root: `{ROOT}`")
     st.caption(f"Prediction log: `{LOG_PATH}`")
@@ -151,14 +180,24 @@ with tab_model:
 
     st.subheader(f"MLflow registry: {MODEL_NAME}")
     reg = D.fetch_registry(mlflow_uri, MODEL_NAME)
+    live_error = reg.get("error")
+    if not reg["ok"]:
+        snap = load_registry_snapshot()
+        if snap is not None:
+            reg = snap
+            st.info(
+                "The live MLflow server is not reachable, so this shows a saved snapshot of the registry "
+                f"(`dashboard/demo/registry.json`). Live error: {live_error}"
+            )
     if reg["ok"] and not reg["versions"].empty:
         if reg["aliases"]:
             st.caption("Aliases: " + ", ".join(f"@{a} → v{v}" for a, v in sorted(reg["aliases"].items())))
-        st.dataframe(reg["versions"].drop(columns=["run_id"]), hide_index=True, use_container_width=True)
-        hist = reg["versions"].dropna(subset=["f1"]).sort_values("version")
-        if len(hist) >= 2:
-            st.caption("F1 recorded at registration, by version")
-            st.line_chart(hist.set_index("version")["f1"])
+        st.dataframe(reg["versions"].drop(columns=["run_id"], errors="ignore"), hide_index=True, use_container_width=True)
+        if "f1" in reg["versions"].columns:
+            hist = reg["versions"].dropna(subset=["f1"]).sort_values("version")
+            if len(hist) >= 2:
+                st.caption("F1 recorded at registration, by version")
+                st.line_chart(hist.set_index("version")["f1"])
     elif reg["ok"]:
         st.info("The registry has no versions yet. Run the pipeline so `evaluate` can register and promote a model.")
     else:
@@ -270,7 +309,10 @@ with tab_live:
 with tab_try:
     st.write("Send requests to the inference API. Every request is appended to the prediction log, which feeds the drift check.")
     if not health["ok"]:
-        st.warning("The API is not reachable, so requests will fail.")
+        st.warning(
+            "The API is not reachable, so requests will fail. To use this tab, run the API locally "
+            "(`docker compose up`) or set `API_URL` to a hosted instance."
+        )
     if n_features is None:
         st.info("The number of input features is unknown (API offline and no reference baseline).")
     else:
