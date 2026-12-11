@@ -8,4 +8,4 @@ ignore = ["E501"]          # long lines are handled by the formatter, not the li
 
 [lint.isort]
 # Make import sorting deterministic: results must not depend on whether a .git dir is present.
-known-first-party = ["src", "scripts", "tests"]
+known-first-party = ["src", "scripts", "tests", "dashboard"]

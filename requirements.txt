@@ -29,3 +29,5 @@ requests==2.32.3
 
 # Optional model
 xgboost==2.1.1
+
+setuptools<80  # mlflow 2.14.3 imports pkg_resources

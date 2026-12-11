@@ -34,7 +34,7 @@ def mlflow_local(project_root, monkeypatch):
     """Point MLflow at a throw-away local file store."""
     mlruns = project_root / "mlruns"
     mlruns.mkdir()
-    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"file://{mlruns}")
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", mlruns.as_uri())
     return mlruns
 
 

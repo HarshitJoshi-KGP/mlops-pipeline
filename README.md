@@ -43,6 +43,7 @@ dvc init --no-scm                 # or `dvc init` inside a git repo
 mlflow server --host 127.0.0.1 --port 5000 &    # or set MLFLOW_TRACKING_URI to a file:// URI
 make pipeline                     # dvc repro: prepare → train → evaluate → drift_check → model_quality
 make serve                        # API on :8000
+make dashboard                    # Streamlit dashboard on :8501
 make test && make lint
 ```
 
@@ -56,6 +57,34 @@ curl -X POST localhost:8000/predict -H 'content-type: application/json' \
 python scripts/inject_drift.py --severity 0.8   # or just send shifted traffic to the API
 make drift                                      # drift check + `dvc repro --force` if drift is found
 ```
+
+## Dashboard (Streamlit)
+
+A read-mostly dashboard over everything the pipeline produces. It needs no extra services: it reads `reports/`, the API's
+prediction log and the reference baseline from disk, and talks to the inference API and the MLflow server over HTTP.
+
+```bash
+pip install -r requirements-dashboard.txt
+make pipeline && make serve        # produce the reports and start the API (separate terminals)
+make dashboard                     # http://localhost:8501
+# or everything in containers:  docker compose up --build   (dashboard on :8501)
+```
+
+| Tab | What it shows |
+|---|---|
+| Overview | API health, serving model, quality gate result, promotion decision, drift status |
+| Model & registry | holdout metrics against the gates, challenger vs champion on the same holdout, MLflow registered versions with their `@champion` alias and the F1 recorded at registration |
+| Drift | Evidently per-feature drift score against the PSI threshold, share of drifted features against the retrain threshold, a quick PSI of live traffic against the baseline, the full Evidently report |
+| Live traffic | rolling positive rate, probability distribution, reference-vs-live histogram for any feature, model-quality report |
+| Try the API | send random batches (optionally shifted by N standard deviations to simulate drift), reload the champion |
+
+Configuration: `API_URL`, `MLFLOW_TRACKING_URI`, `API_KEY`, `PROJECT_ROOT`, `PREDICTION_LOG_PATH` (also editable in the sidebar).
+The registry view uses MLflow's REST API, so the dashboard image does not need the `mlflow` package. Every panel degrades to a
+hint when its source is missing (no reports yet, API offline, registry unreachable). The helpers in `dashboard/data.py` are
+plain functions covered by `tests/test_dashboard.py`; `tests/test_dashboard_app.py` renders the whole app with Streamlit's `AppTest`.
+
+To see drift appear: open **Try the API**, send a few batches with shift 0, run `make drift`, then send batches with shift 2 or
+more and run `make drift` again.
 
 ## Configuration (`params.yaml`)
 
@@ -102,5 +131,5 @@ make drift                                      # drift check + `dvc repro --for
 ```
 src/data/{prepare,split}.py   src/models/{train,evaluate}.py   src/serving/app.py
 src/monitoring/{drift,model_quality}.py   src/utils/{config,mlflow_utils}.py
-scripts/{check_drift_and_trigger,inject_drift}.py   tests/   docker/   .github/
+scripts/{check_drift_and_trigger,inject_drift}.py   dashboard/{app,data}.py   tests/   docker/   .github/
 ```

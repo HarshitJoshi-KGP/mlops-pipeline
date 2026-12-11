@@ -1,4 +1,4 @@
-.PHONY: help install init pipeline drift serve lint test clean docker-up docker-down
+.PHONY: help install init pipeline drift serve dashboard lint test clean docker-up docker-down
 
 help:
 	@echo "Available targets:"
@@ -7,6 +7,7 @@ help:
 	@echo "  pipeline    - run full DVC pipeline (dvc repro)"
 	@echo "  drift       - run drift check + optional trigger"
 	@echo "  serve       - start FastAPI locally"
+	@echo "  dashboard   - start the Streamlit dashboard on :8501"
 	@echo "  lint        - ruff check"
 	@echo "  test        - run pytest"
 	@echo "  docker-up   - start MLflow + API with docker compose"
@@ -34,8 +35,11 @@ drift:
 serve:
 	uvicorn src.serving.app:app --reload --host 0.0.0.0 --port 8000
 
+dashboard:
+	streamlit run dashboard/app.py
+
 lint:
-	ruff check src/ scripts/ tests/
+	ruff check src/ scripts/ tests/ dashboard/
 
 test:
 	pytest tests/ -v
