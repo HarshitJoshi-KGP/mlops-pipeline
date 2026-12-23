@@ -130,6 +130,9 @@ class PredictResponse(BaseModel):
 def _load_model(allow_fallback: bool = True):
     """Return ``(model, source)``. With ``allow_fallback=False`` MLflow errors propagate."""
     params = load_params()
+    local_path = Path(os.getenv("LOCAL_MODEL_PATH") or "models/model.joblib")
+    if os.getenv("LOCAL_MODEL_PATH"):  # explicit choice: do not contact MLflow
+        return joblib.load(local_path), f"local:{local_path.name}"
     try:
         import mlflow
         import mlflow.sklearn
@@ -146,7 +149,6 @@ def _load_model(allow_fallback: bool = True):
             raise
         logger.warning("Could not load from MLflow (%s) – falling back to local file", e)
 
-    local_path = Path("models/model.joblib")
     if local_path.exists():
         logger.info("Loaded local model from %s", local_path)
         return joblib.load(local_path), "local:models/model.joblib"

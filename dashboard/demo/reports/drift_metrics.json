@@ -1,0 +1,14 @@
+{
+  "dataset_drift": true,
+  "share_of_drifted_columns": 0.4,
+  "number_of_drifted_columns": 4,
+  "number_of_columns": 10,
+  "n_reference": 750,
+  "n_current": 500,
+  "skipped": false,
+  "should_retrain": true,
+  "threshold_used": 0.3,
+  "drift_source": "prediction_log:logs/predictions.jsonl",
+  "mlflow_run_id": "2e423b2cc49b4fcca4ab5ca6215d5b5a",
+  "mlflow_experiment": "mlops-pipeline-monitoring"
+}

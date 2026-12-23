@@ -45,3 +45,6 @@ logs/*
 
 # MLflow local server artifact store
 mlartifacts/
+
+# Saved pipeline run shown by the hosted dashboard
+!dashboard/demo/**

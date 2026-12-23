@@ -60,6 +60,16 @@ make drift                                      # drift check + `dvc repro --for
 
 ## Dashboard (Streamlit)
 
+![Drift tab](docs/dashboard.png)
+
+**Without any setup:** on a fresh clone, `streamlit run dashboard/app.py` opens in demo mode. It shows a saved
+pipeline run from `dashboard/demo/` and serves that run's model inside the app, so you can send normal or shifted
+traffic and watch the PSI move. To host it on Streamlit Community Cloud, set the main file to `dashboard/app.py`
+and choose Python 3.11 under Advanced settings. Demo mode ends as soon as the pipeline has produced its own
+reports, or `API_URL`, `MLFLOW_TRACKING_URI` or `PROJECT_ROOT` is set.
+
+**With your own pipeline:**
+
 A read-mostly dashboard over everything the pipeline produces. It needs no extra services: it reads `reports/`, the API's
 prediction log and the reference baseline from disk, and talks to the inference API and the MLflow server over HTTP.
 

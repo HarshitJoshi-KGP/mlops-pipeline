@@ -1,0 +1,17 @@
+{
+  "aliases": {
+    "champion": "1"
+  },
+  "versions": [
+    {
+      "version": 1,
+      "aliases": "champion",
+      "status": "READY",
+      "f1": 0.9571439067,
+      "accuracy": 0.9571428571,
+      "gates_passed": "true",
+      "created": 1798008915359,
+      "run_id": "61d45d0e0fbe481ebd4b567a588f770a"
+    }
+  ]
+}

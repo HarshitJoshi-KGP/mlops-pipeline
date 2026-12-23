@@ -1,0 +1,12 @@
+{
+  "source": "api_log:logs/predictions.jsonl",
+  "prediction_stats": {
+    "n_predictions": 500,
+    "positive_rate": 0.594,
+    "mean_probability": 0.5303887092793244,
+    "std_probability": 0.2329170500710712,
+    "baseline_positive_rate": 0.512,
+    "positive_rate_shift": 0.08199999999999996
+  },
+  "performance": {}
+}

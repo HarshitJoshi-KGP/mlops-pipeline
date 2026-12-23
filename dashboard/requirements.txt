@@ -1,0 +1,8 @@
+# Used by Streamlit Community Cloud (choose Python 3.11 in Advanced settings).
+# scikit-learn must match the version that saved dashboard/demo/models/model.joblib.
+-r ../requirements-dashboard.txt
+scikit-learn==1.5.1
+joblib==1.4.2
+fastapi==0.111.1
+pydantic==2.8.2
+httpx==0.27.0

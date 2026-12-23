@@ -5,6 +5,9 @@ registry, Evidently drift, live API traffic, and a playground to send (optionall
 requests to the inference API.
 
 Run:   streamlit run dashboard/app.py
+
+Demo mode: with no reports in the project and no API_URL set (e.g. on Streamlit Community Cloud),
+the app shows a saved pipeline run from dashboard/demo/ and serves its model inside this process.
 Env / Streamlit secrets: API_URL, MLFLOW_TRACKING_URI, API_KEY, PROJECT_ROOT, PREDICTION_LOG_PATH
 """
 
@@ -12,7 +15,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import altair as alt
@@ -32,6 +37,14 @@ MODEL_NAME = PARAMS.get("mlflow", {}).get("model_name", "production_model")
 ALIAS = PARAMS.get("serving", {}).get("model_alias", "champion")
 TARGET = PARAMS.get("data", {}).get("target_column", "target")
 
+DEMO_DIR = Path(__file__).resolve().parent / "demo"
+DEMO = (
+    not any(os.getenv(v) for v in ("PROJECT_ROOT", "API_URL", "MLFLOW_TRACKING_URI"))
+    and not (ROOT / "reports" / "eval_metrics.json").exists()
+    and (DEMO_DIR / "models" / "model.joblib").exists()
+)
+if DEMO:
+    ROOT = DEMO_DIR
 REPORTS = ROOT / "reports"
 LOG_PATH = Path(
     os.getenv("PREDICTION_LOG_PATH")
@@ -41,6 +54,31 @@ REFERENCE_PATH = ROOT / PARAMS.get("data", {}).get("reference_path", "data/refer
 REGISTRY_SNAPSHOT = Path(__file__).resolve().parent / "demo" / "registry.json"
 
 st.set_page_config(page_title="MLOps Pipeline Dashboard", page_icon="📈", layout="wide")
+
+
+@st.cache_resource(show_spinner="Loading the model...")
+def demo_api():
+    """The real inference API, serving the saved model in this process. Logs go to a temporary copy."""
+    os.environ["LOCAL_MODEL_PATH"] = str(DEMO_DIR / "models" / "model.joblib")
+    log = Path(tempfile.mkdtemp()) / "predictions.jsonl"
+    shutil.copy(DEMO_DIR / "logs" / "predictions.jsonl", log)
+    os.environ["PREDICTION_LOG_PATH"] = str(log)
+    from fastapi.testclient import TestClient
+
+    from src.serving.app import app
+
+    client = TestClient(app)
+    client.__enter__()  # runs the API's startup, which loads the model
+    return client, log
+
+
+def call_api(method: str, path: str, json_body=None) -> dict:
+    if not DEMO:
+        return D.api_request(method, api_url, path, api_key, json_body)
+    response = demo_api()[0].request(method, path, json=json_body)
+    if response.status_code >= 400:
+        return {"ok": False, "status": response.status_code, "error": response.text}
+    return {"ok": True, "status": response.status_code, "data": response.json()}
 
 
 def cfg(name: str, default: str = "") -> str:
@@ -71,14 +109,23 @@ def load_registry_snapshot() -> dict | None:
 
 
 # ----------------------------------------------------------------------------- sidebar
-with st.sidebar:
-    st.header("Connections")
-    api_url = st.text_input("Inference API", cfg("API_URL", "http://localhost:8000"))
-    mlflow_uri = st.text_input("MLflow tracking server", cfg("MLFLOW_TRACKING_URI", "http://localhost:5000"))
-    api_key = st.text_input("API key (if enabled)", cfg("API_KEY", ""), type="password") or None
-    st.button("Refresh", help="Re-read reports, logs and the API")
-    st.caption(f"Project root: `{ROOT}`")
-    st.caption(f"Prediction log: `{LOG_PATH}`")
+if DEMO:
+    LOG_PATH = demo_api()[1]
+    st.sidebar.info(
+        "**Demo mode.** A saved pipeline run on synthetic data. Predictions are live; the drift report and "
+        "registry are saved copies. Set `API_URL` to connect to a running stack."
+    )
+    st.sidebar.button("Refresh")
+    api_url = mlflow_uri = api_key = None
+else:
+    with st.sidebar:
+        st.header("Connections")
+        api_url = st.text_input("Inference API", cfg("API_URL", "http://localhost:8000"))
+        mlflow_uri = st.text_input("MLflow tracking server", cfg("MLFLOW_TRACKING_URI", "http://localhost:5000"))
+        api_key = st.text_input("API key (if enabled)", cfg("API_KEY", ""), type="password") or None
+        st.button("Refresh", help="Re-read reports, logs and the API")
+        st.caption(f"Project root: `{ROOT}`")
+        st.caption(f"Prediction log: `{LOG_PATH}`")
 
 
 @st.cache_data(show_spinner=False)
@@ -100,8 +147,8 @@ def pct(x: float | None) -> str:
 
 
 # ----------------------------------------------------------------------------- data
-health = D.api_request("GET", api_url, "/health", api_key)
-model_info = D.api_request("GET", api_url, "/model-info", api_key)
+health = call_api("GET", "/health")
+model_info = call_api("GET", "/model-info")
 eval_parsed = D.parse_eval(D.read_json(REPORTS / "eval_metrics.json"))
 drift_metrics = D.read_json(REPORTS / "drift_metrics.json")
 drift_report = D.read_json(REPORTS / "drift_report.json")
@@ -179,7 +226,7 @@ with tab_model:
         st.info("Nothing to compare yet.")
 
     st.subheader(f"MLflow registry: {MODEL_NAME}")
-    reg = D.fetch_registry(mlflow_uri, MODEL_NAME)
+    reg = (load_registry_snapshot() if DEMO else None) or D.fetch_registry(mlflow_uri or "", MODEL_NAME)
     live_error = reg.get("error")
     if not reg["ok"]:
         snap = load_registry_snapshot()
@@ -209,7 +256,7 @@ with tab_drift:
         st.info("No drift report found. Run `make drift` (or `dvc repro`).")
     else:
         d1, d2, d3, d4 = st.columns(4)
-        d1.metric("Drift source", str(drift_metrics.get("drift_source", "?")))
+        d1.metric("Drift source", str(drift_metrics.get("drift_source", "?")).split(":")[0].replace("_", " "))
         d2.metric("Reference / current rows", f"{drift_metrics.get('n_reference', 0)} / {drift_metrics.get('n_current', 0)}")
         d3.metric(
             "Drifted features",
@@ -319,13 +366,13 @@ with tab_try:
         col_a, col_b = st.columns(2)
         n_rows = col_a.slider("Rows per request", 1, 200, 20)
         shift = col_b.slider("Shift features by N standard deviations", 0.0, 3.0, 0.0, 0.25)
-        st.caption("Shift 0 = traffic like the training data. Raise it to simulate drift, then run `make drift`.")
+        st.caption("Shift 0 = traffic like the training data. Raise it to simulate drift, then " + ("open **Drift** to see the quick PSI move." if DEMO else "run `make drift`."))
 
         if "history" not in st.session_state:
             st.session_state["history"] = []
         if st.button("Send random batch", type="primary"):
             payload = D.make_payload(int(n_features), n_rows, reference, shift)
-            result = D.api_request("POST", api_url, "/predict", api_key, {"features": payload})
+            result = call_api("POST", "/predict", {"features": payload})
             if result["ok"]:
                 preds = result["data"]["predictions"]
                 st.success(f"{len(preds)} predictions, positive rate {sum(preds) / len(preds):.0%}, model {result['data'].get('model_source')}")
@@ -337,9 +384,10 @@ with tab_try:
         if st.session_state["history"]:
             st.dataframe(pd.DataFrame(st.session_state["history"]), hide_index=True, use_container_width=True)
 
-    st.divider()
-    if st.button("Reload champion model (POST /reload)"):
-        result = D.api_request("POST", api_url, "/reload", api_key)
+    if not DEMO:
+        st.divider()
+    if not DEMO and st.button("Reload champion model (POST /reload)"):
+        result = call_api("POST", "/reload")
         if result["ok"]:
             st.success(f"Reloaded: {result['data'].get('model_source')}")
         else:

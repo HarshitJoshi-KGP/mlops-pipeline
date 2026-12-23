@@ -121,7 +121,7 @@ def test_app_renders_with_api_and_registry_offline(project):
     assert _metric(at, "Dataset drift") == "DETECTED"
     assert _metric(at, "Logged predictions") == "120"
     assert any("Cannot reach the API" in w.value for w in at.warning)
-    assert any("Cannot read the registry" in w.value for w in at.warning)
+    assert any("saved snapshot of the registry" in i.value for i in at.info)
 
 
 def test_app_renders_with_no_artifacts(tmp_path, monkeypatch):
@@ -132,6 +132,23 @@ def test_app_renders_with_no_artifacts(tmp_path, monkeypatch):
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception, at.exception
     assert any("No evaluation report" in i.value for i in at.info)
+
+
+def test_demo_mode_needs_no_services(monkeypatch):
+    """What Streamlit Community Cloud runs: no reports, no API and no MLflow server."""
+    if (REAL_ROOT / "reports" / "eval_metrics.json").exists():
+        pytest.skip("this checkout has its own pipeline reports, so the app shows those")
+    for name in ("PROJECT_ROOT", "API_URL", "MLFLOW_TRACKING_URI", "API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    # demo mode sets these for its own process; have monkeypatch restore them
+    monkeypatch.setenv("LOCAL_MODEL_PATH", "")
+    monkeypatch.setenv("PREDICTION_LOG_PATH", "")
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception, at.exception
+    assert _metric(at, "Inference API") == "online"
+    next(b for b in at.button if b.label == "Send random batch").click()
+    at.run()
+    assert any("20 predictions" in s.value for s in at.success)
 
 
 def test_app_online_sends_batch_and_shows_registry(project, monkeypatch):
