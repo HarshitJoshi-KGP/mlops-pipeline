@@ -1,5 +1,6 @@
 # MLOps Pipeline
 ![CI](https://github.com/HarshitJoshi-KGP/mlops-pipeline/actions/workflows/ci.yml/badge.svg)
+[![Live demo](https://img.shields.io/badge/demo-Streamlit-ff4b4b.svg)](https://vnafwt6jayxgiq4u2i8jnv.streamlit.app/)
 
 
 A small, honest, end-to-end MLOps **starter template**: versioned pipeline (DVC), experiment tracking and
